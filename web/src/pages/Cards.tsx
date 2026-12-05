@@ -212,21 +212,19 @@ function PalettePicker({ value, onChange }: {
         </Button>
         <span className="cards-palette-name">{current === null ? '按卡片自动分配' : paletteName(current)}</span>
       </div>
-      <div className="cards-palette-grid" role="radiogroup" aria-label="卡片颜色">
+      <Radio.Group className="cards-palette-grid" aria-label="卡片颜色" value={current}
+        onChange={(event) => onChange?.(event.target.value)}>
         {CARD_PALETTES.map((p, i) => (
-          <button
+          <Radio.Button
             key={`${p.name}${i}`}
-            type="button"
-            role="radio"
-            aria-checked={current === i}
+            value={i}
             aria-label={p.name}
             title={p.name}
-            className={`cards-palette-dot${current === i ? ' is-active' : ''}`}
+            className="cards-palette-dot"
             style={{ background: paletteGradient(i) }}
-            onClick={() => onChange?.(i)}
           />
         ))}
-      </div>
+      </Radio.Group>
     </div>
   );
 }
@@ -623,7 +621,7 @@ function PinVerifyModal({
 
   const content = (
     <>
-      <Typography.Paragraph type="secondary" style={{ fontSize: 13 }}>
+      <Typography.Paragraph type="secondary" style={{ fontSize: 'var(--ant-font-size)' }}>
         {mode === 'reveal'
           ? `验证 PIN 后在 ${card.bankName}（${card.displayLast4}）卡片上展开完整卡信息`
           : `验证 PIN 后进入 ${card.bankName}（${card.displayLast4}）的卡信息管理`}
@@ -645,7 +643,7 @@ function PinVerifyModal({
           </Button>
         )}
       </Space.Compact>
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+      <Typography.Text type="secondary" style={{ fontSize: 'var(--ant-font-size-sm)' }}>
         连续 5 次失败将锁定 15 分钟；{isMobile ? '流程退出' : '弹窗关闭'}即清除。
       </Typography.Text>
     </>
@@ -780,7 +778,7 @@ function SecretModal({
       <Row gutter={24}>
         {/* 左栏：已存信息 + 安全说明 */}
         <Col xs={24} lg={11}>
-          <Typography.Title level={5} style={{ fontSize: 14, marginTop: 0 }}>
+          <Typography.Title level={5} style={{ marginTop: 0 }}>
             已存信息
           </Typography.Title>
           <Descriptions column={1} size="small" bordered>
@@ -792,13 +790,13 @@ function SecretModal({
             </Descriptions.Item>
             <Descriptions.Item label="CVV">{loadingView ? '读取中…' : masked(secrets?.cvv)}</Descriptions.Item>
           </Descriptions>
-          <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginTop: 12, marginBottom: 0 }}>
+          <Typography.Paragraph type="secondary" style={{ fontSize: 'var(--ant-font-size-sm)', marginTop: 12, marginBottom: 0 }}>
             卡号 / 有效期 / CVV 使用「环境密钥 + PIN」双密钥加密存储，PIN 不落库；忘记 PIN 将无法找回。
           </Typography.Paragraph>
         </Col>
         {/* 右栏：录入/编辑表单 */}
         <Col xs={24} lg={13}>
-          <Typography.Title level={5} style={{ fontSize: 14, marginTop: 0 }}>
+          <Typography.Title level={5} style={{ marginTop: 0 }}>
             {card.hasSecret ? '编辑（留空字段保存后清除）' : '录入'}
           </Typography.Title>
           <Form form={form} layout="vertical" onFinish={save}>
@@ -1182,7 +1180,7 @@ function BankCardItem({
           {/* 右上角：别名 + 异常状态旗标 */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             {card.nickname && (
-              <Typography.Text style={{ color: 'rgba(255,255,255,0.92)', fontSize: 12, fontWeight: 500 }}>
+              <Typography.Text style={{ color: 'rgba(255,255,255,0.92)', fontSize: 'var(--ant-font-size-sm)', fontWeight: 500 }}>
                 {card.nickname}
               </Typography.Text>
             )}
@@ -1226,32 +1224,32 @@ function BankCardItem({
           <div className="bank-card-amount">
             <div className="bank-card-label">{showCurrentCycle ? '本期应还' : '当前账单'}</div>
             {!showCurrentCycle ? (
-              <div className="bank-card-value" style={{ fontWeight: 400, fontSize: 13, opacity: 0.85 }}>
+              <div className="bank-card-value" style={{ fontWeight: 400, fontSize: 'var(--ant-font-size)', opacity: 0.85 }}>
                 暂无待还账单
               </div>
             ) : card.currentCycle.unpaidBillCount > 1 ? (
               <div className="bank-card-value">{card.currentCycle.unpaidBillCount} 笔待还账单</div>
             ) : card.currentCycle.amount === 0 && card.currentCycle.paidStatus === 'paid' ? (
-              <div className="bank-card-value" style={{ fontWeight: 400, fontSize: 13, opacity: 0.85 }}>
+              <div className="bank-card-value" style={{ fontWeight: 400, fontSize: 'var(--ant-font-size)', opacity: 0.85 }}>
                 无需还款
               </div>
             ) : card.currentCycle.amount != null ? (
               <div className="bank-card-value">
                 {formatMoney(card.currentCycle.amount, card.currentCycle.currency ?? card.currency)}
                 {card.currentCycle.paidStatus === 'paid' && (
-                  <span style={{ fontSize: 12, marginLeft: 4, opacity: 0.85 }}>已还清</span>
+                  <span style={{ fontSize: 'var(--ant-font-size-sm)', marginLeft: 4, opacity: 0.85 }}>已还清</span>
                 )}
               </div>
             ) : card.currentCycle.billCount > 1 && card.currentCycle.unpaidBillCount === 0 ? (
-              <div className="bank-card-value" style={{ fontWeight: 400, fontSize: 13, opacity: 0.85 }}>
+              <div className="bank-card-value" style={{ fontWeight: 400, fontSize: 'var(--ant-font-size)', opacity: 0.85 }}>
                 {card.currentCycle.billCount} 笔账单已还清
               </div>
             ) : card.currentCycle.hasBill || card.currentCycle.missing ? (
-              <div className="bank-card-value" style={{ fontWeight: 400, fontSize: 13, opacity: 0.85 }}>
+              <div className="bank-card-value" style={{ fontWeight: 400, fontSize: 'var(--ant-font-size)', opacity: 0.85 }}>
                 未取得账单
               </div>
             ) : (
-              <div className="bank-card-value" style={{ fontWeight: 400, fontSize: 13, opacity: 0.85 }}>
+              <div className="bank-card-value" style={{ fontWeight: 400, fontSize: 'var(--ant-font-size)', opacity: 0.85 }}>
                 —
               </div>
             )}
@@ -1551,6 +1549,8 @@ export default function Cards() {
   const [secretPendingCardIds, setSecretPendingCardIds] = useState<Set<number>>(() => new Set());
   const [saving, setSaving] = useState(false);
   const [q, setQ] = useViewState('cards:query', '');
+  const [transientQ, setTransientQ] = useState<string | null>(null);
+  const activeQuery = transientQ ?? q;
   const [sortKey, setSortKey] = useViewState<SortKey>('cards:sort', 'bank');
   const [mobileSortOpen, setMobileSortOpen] = useState(false);
   const [page, setPage] = useViewState('cards:page', 1);
@@ -1646,17 +1646,17 @@ export default function Cards() {
 
   const hitGroupMap = useMemo(() => {
     const map = new Map<string, CardRow[]>();
-    const needle = q.trim();
+    const needle = activeQuery.trim();
     if (!needle) return map;
     for (const g of groups) {
       const hits = g.cards.filter((c) => matchCard(c, needle));
       if (hits.length > 0) map.set(g.key, hits);
     }
     return map;
-  }, [groups, q]);
+  }, [activeQuery, groups]);
 
   const viewItems: ViewItem[] = useMemo(() => {
-    const needle = q.trim();
+    const needle = activeQuery.trim();
     if (!needle) return sortedGroups.map((g) => ({ group: g, displayCard: g.main }));
     const items: ViewItem[] = [];
     for (const g of sortedGroups) {
@@ -1665,7 +1665,7 @@ export default function Cards() {
       items.push({ group: g, displayCard: businessCoverOf(g.cards, () => pickCoverCard(hits)) });
     }
     return items;
-  }, [sortedGroups, hitGroupMap, q]);
+  }, [activeQuery, sortedGroups, hitGroupMap]);
 
   /** 弹窗数据随 rows 刷新（设为优先展示/编辑后保持打开且状态最新） */
   const groupModal = useMemo(
@@ -1673,21 +1673,35 @@ export default function Cards() {
     [groupModalKey, groups],
   );
 
-  /** 首页信用卡待办通过临时路由状态打开手机卡片详情，消费后立即清除，硬刷新不重放。 */
+  /** 首页卡片入口通过临时路由状态定位卡片（手机开详情/套卡，桌面多卡开套卡弹窗、单卡聚焦筛选），消费后立即清除；再次从侧栏点击进入时自动解除临时单卡筛选。 */
   useEffect(() => {
-    if (!isMobile || rows.length === 0) return;
-    const state = (location.state ?? {}) as { mobileCardId?: number; [key: string]: unknown };
+    const state = (location.state ?? {}) as { mobileCardId?: number; __clearedMobileCard?: boolean; [key: string]: unknown };
     const cardId = state.mobileCardId;
-    if (!Number.isInteger(cardId) || !cardId) return;
+    if (!Number.isInteger(cardId) || !cardId) {
+      if (!state.__clearedMobileCard) {
+        setTransientQ(null);
+      }
+      return;
+    }
+    if (rows.length === 0) return;
     const targetGroup = groups.find((group) => group.cards.some((card) => card.id === cardId));
     if (targetGroup) {
-      setGroupDetailCardId(cardId);
-      setGroupModalKey(targetGroup.key);
+      if (isMobile) {
+        setGroupDetailCardId(cardId);
+        setGroupModalKey(targetGroup.key);
+      } else if (targetGroup.cards.length > 1) {
+        setGroupDetailCardId(cardId);
+        setGroupModalKey(targetGroup.key);
+      } else {
+        const card = targetGroup.cards[0]!;
+        setTransientQ(card.displayLast4 !== '----' ? card.displayLast4 : card.bankName);
+        setPage(1);
+      }
     }
-    const nextState = { ...state };
+    const nextState = { ...state, __clearedMobileCard: true };
     delete nextState.mobileCardId;
     navigate(`${location.pathname}${location.search}`, { replace: true, state: nextState });
-  }, [groups, isMobile, location.pathname, location.search, location.state, navigate, rows.length]);
+  }, [groups, isMobile, location.key, location.pathname, location.search, location.state, navigate, rows.length]);
 
   /** 单卡手机详情没有桌面对应物；跨到桌面时关闭。多卡仍映射到既有套卡弹窗。 */
   useEffect(() => {
@@ -1751,7 +1765,7 @@ export default function Cards() {
 
   // 升级迁移等全局流程改写业务数据后，挂载中的卡片列表重新加载。
   useDataChanged(() => {
-    void load({ freshAfterInFlight: true }).catch(() => undefined);
+    return load({ freshAfterInFlight: true }).then(() => true, () => false);
   });
 
   const beginWrite = useCallback(() => {
@@ -2252,8 +2266,9 @@ export default function Cards() {
             <div className="cards-mobile-controls">
               <SearchBar
                 placeholder="搜索银行、尾号或别名"
-                value={q}
+                value={activeQuery}
                 onChange={(value) => {
+                  setTransientQ(null);
                   setQ(value);
                   setPage(1);
                 }}
@@ -2305,7 +2320,7 @@ export default function Cards() {
                 新增卡片
               </Button>
             </Empty>
-          ) : q.trim() !== '' && viewItems.length === 0 ? (
+          ) : activeQuery.trim() !== '' && viewItems.length === 0 ? (
             <Empty description="未找到匹配的卡片" className="cards-mobile-empty" />
           ) : (
             mobileScrollParent ? (
@@ -2349,12 +2364,13 @@ export default function Cards() {
             allowClear
             prefix={<SearchOutlined />}
             placeholder="搜索尾号、银行、别名或持卡人"
-            value={q}
+            value={activeQuery}
             onChange={(event) => {
+              setTransientQ(null);
               setQ(event.target.value);
               setPage(1);
             }}
-            style={{ width: 240 }}
+            style={{ width: 276 }}
           />
           <Select<SortKey>
             aria-label="卡片排序方式"
@@ -2404,7 +2420,7 @@ export default function Cards() {
         </div>
       ) : rows.length === 0 ? (
         <Empty description="暂无卡片，绑定邮箱同步账单或手动新增" style={{ padding: '48px 0' }} />
-      ) : rows.length > 0 && q.trim() !== '' && viewItems.length === 0 ? (
+      ) : rows.length > 0 && activeQuery.trim() !== '' && viewItems.length === 0 ? (
         <Empty description="未找到匹配的卡片" style={{ padding: '48px 0' }} />
       ) : (
         <Row gutter={[16, 16]}>

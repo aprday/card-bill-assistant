@@ -72,7 +72,7 @@ for (const width of [1440, 390]) test('空明细完成部分还款、全部还�
   await expect(sourceRow(page, '2233')).toBeVisible();
 });
 
-for (const width of [1440, 390]) test('提交失败保留输入，保存后的读取重试不再提交 ' + width, async ({ page }) => {
+for (const width of [1440, 390]) test('标记失败保留金额，标记后的读取重试不再提交 ' + width, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
   await page.goto('/transactions?billId=102');
   await details(page).getByRole('button', { name: '还款', exact: true }).click();
@@ -84,17 +84,16 @@ for (const width of [1440, 390]) test('提交失败保留输入，保存后的�
     else await route.continue();
   });
   await save(page, width, 'partial');
-  await expect(page.getByText('还款保存暂时失败', { exact: true })).toBeVisible();
-  await expect(payment(page, width).getByRole('spinbutton')).toHaveValue('12.34');
+  await expect(payment(page, width)).toBeHidden();
+  await expect(details(page).getByText('标记失败，请重试', { exact: true })).toBeVisible();
   await page.route('**/api/transactions?*', async route => {
     if (failRead) { failRead = false; await route.fulfill({ status: 500, json: { error: '暂时无法读取账单' } }); }
     else await route.continue();
   });
-  await save(page, width, 'partial');
+  await details(page).locator('.payment-action').getByRole('button', { name: '重试', exact: true }).click();
   await expect(payment(page, width)).toBeHidden();
-  await expect(details(page).getByText('还款已保存，账单明细刷新失败', { exact: true })).toBeVisible();
-  await expect(details(page).getByRole('button', { name: '还款', exact: true })).toBeDisabled();
-  await details(page).getByRole('button', { name: '重试', exact: true }).click();
+  await expect(details(page).getByText('还款已标记，账单明细刷新失败', { exact: true })).toBeVisible();
+  await details(page).locator('.payment-action').getByRole('button', { name: '重试', exact: true }).click();
   await expect(summary(page)).toContainText('¥22.26');
   expect(writes).toBe(2);
 });
@@ -126,18 +125,18 @@ test('首页还款只刷新统计、待办和未来安排，明细留在原处',
     if (request.method() === 'GET') { const path = new URL(request.url()).pathname; reads.set(path, (reads.get(path) ?? 0) + 1); }
   });
   await page.goto('/');
-  const todo = page.locator('.dashboard-bill-link').filter({ hasText: '2233' });
-  await expect(todo).toBeVisible();
+  const todoRow = page.locator('[id="home-bill:102"]');
+  await expect(todoRow).toBeVisible();
   await expect.poll(() => reads.get('/api/bills/trend')).toBeGreaterThan(0);
   const before = new Map(reads);
-  await todo.click();
+  await todoRow.locator('.dm-entity-btn').click();
   await expect(page).toHaveURL(/\/$/);
   await details(page).getByRole('button', { name: '还款', exact: true }).click();
   await payment(page, 1440).getByText('全部还清', { exact: true }).click();
   await save(page, 1440, 'full');
   await expect(summary(page).getByText('已还清', { exact: true })).toBeVisible();
-  await expect(todo).toHaveCount(0);
-  for (const path of ['/api/dashboard/summary', '/api/reminders/todos', '/api/reminders/upcoming']) {
+  await expect(todoRow).toHaveCount(0);
+  for (const path of ['/api/dashboard/summary', '/api/dashboard/work', '/api/dashboard/schedule', '/api/dashboard/insights']) {
     await expect.poll(() => reads.get(path) ?? 0).toBeGreaterThan(before.get(path) ?? 0);
   }
   expect(reads.get('/api/bills/trend')).toBe(before.get('/api/bills/trend'));

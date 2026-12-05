@@ -5,6 +5,7 @@ import type { BillRow } from '../api/types';
 import type { MarkPaidTarget } from '../components/MarkPaidModal';
 import { useBillDetails } from '../components/BillDetailsProvider';
 import { useResponsive } from '../responsive';
+import type { PaymentRefresh } from './paymentOperations';
 
 const sourceSnapshots = new Map<string, unknown>();
 /** 只登记筛选与展开状态，禁止登记卡片明文、PIN 或表单内容。 */
@@ -28,10 +29,11 @@ export function paymentTarget(row: BillRow): MarkPaidTarget {
     period: row.period, currency: row.currency,
     billId: row.missing ? undefined : row.id ?? undefined,
     amount: row.amount, minAmount: row.minAmount, paidStatus: row.paidStatus, paidAmount: row.paidAmount,
+    annualFeeAmount: row.annualFeeAmount,
   };
 }
 
-export function useBillNavigation(onPaid?: () => void) {
+export function useBillNavigation(onPaid?: PaymentRefresh) {
   const location = useLocation();
   const navigate = useMobileFlowNavigation();
   const openDetails = useBillDetails();
@@ -53,8 +55,12 @@ export function useSourceReturn() {
   const navigate = useNavigate();
   const location = useLocation();
   return () => {
-    const source = location.state?.billSource;
-    if (source && typeof source.path === 'string' && /^\/(bills|cards|)(\?|$)/.test(source.path)) {
+    const source = location.state?.billSource as { path?: string; state?: unknown; popHistory?: boolean } | undefined;
+    if (source && typeof source.path === 'string' && /^\/(bills|cards|email|parsers|settings|)(\?|$)/.test(source.path)) {
+      if (source.popHistory && typeof window !== 'undefined' && (window.history.state?.idx ?? 0) > 0) {
+        navigate(-1);
+        return;
+      }
       navigate(source.path, { replace: true, state: source.state });
     } else navigate('/bills');
   };

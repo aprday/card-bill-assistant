@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { ApiError, asyncHandler } from '../lib/errors';
 import { config } from '../config';
+import { attemptLimit } from './security.middleware';
 import { derivePinKey, makePinVerifier, randomBytes } from '../lib/crypto';
 import { listNotificationProviderDefinitions } from '../notify/registry';
 import { notificationCreateSchema, prepareNotificationChannel } from '../notify/notification.service';
@@ -13,6 +14,7 @@ import { APPLIED_SKIN_KEY, BUILTIN_IDS, DEFAULT_SKIN } from '../modules/skins/ma
 import { skins } from '../modules/skins/service';
 import { SESSION_VERSION_KEY } from '../modules/auth/session';
 import { DEFAULT_OVERDUE_BASIS, OVERDUE_BASIS_KEY } from '../modules/bills/paid';
+import { getInstalledAt } from '../lib/installation';
 
 /**
  * 安装向导路由（免认证）：
@@ -25,27 +27,11 @@ import { DEFAULT_OVERDUE_BASIS, OVERDUE_BASIS_KEY } from '../modules/bills/paid'
 const router = Router();
 const INSTALLED_AT_KEY = 'installedAt';
 
-async function getInstalledAt(): Promise<string | null> {
-  const row = await prisma.appSetting.findUnique({ where: { key: INSTALLED_AT_KEY } });
-  return row?.value ?? null;
-}
-
 router.get(
   '/status',
   asyncHandler(async (_req, res) => {
-    let dbOk = true;
-    try {
-      await prisma.$queryRaw`SELECT 1`;
-    } catch {
-      dbOk = false;
-    }
-    let installed = false;
-    let installedAt: string | null = null;
-    if (dbOk) {
-      installedAt = await getInstalledAt();
-      installed = !!installedAt;
-    }
-    res.json({ installed, dbOk, installedAt, notificationProviders: listNotificationProviderDefinitions() });
+    const installedAt = await getInstalledAt();
+    res.json({ installed: !!installedAt, dbOk: true, installedAt, notificationProviders: listNotificationProviderDefinitions() });
   }),
 );
 
@@ -61,6 +47,8 @@ const installSchema = z.object({
 
 router.post(
   '/install',
+  // 安装前该接口可匿名访问，限流减缓无安装实例上的滥用；正常安装只需一次请求
+  attemptLimit(20),
   asyncHandler(async (req, res) => {
     // 已安装时先拒绝，避免匿名请求反复触发通知配置处理和皮肤读取。
     if (await getInstalledAt()) throw new ApiError(403, '系统已安装，如需重置请查阅部署文档');

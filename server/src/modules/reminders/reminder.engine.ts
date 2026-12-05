@@ -13,8 +13,7 @@ import {
   ymd,
 } from '../../lib/dates';
 import { computeRuleCycle, openMissingCycle } from '../bills/ledger';
-import { materializeCustomReminderOccurrences, occurrenceToView, type CustomOccurrenceLike } from './custom-occurrences';
-import { customTargetDatesBetween, type CustomScheduleLike } from './custom-schedule';
+import { occurrenceToView, type CustomOccurrenceLike } from './custom-occurrences';
 
 /** 卡档案的最小结构（便于纯函数测试与复用） */
 export interface CardLike {
@@ -101,36 +100,39 @@ function money(currency: string, amount: number): string {
 
 /**
  * 年费收取时间表：下一次年费日、计入账期、前一期账期与其还款日。
- * 提醒锚点 = 前一期账单还款日。年费日在出账日之后时锚点可能晚于收取日
- * （此时年费已入账但账单未出，仍提示"将计入下期账单"），因此候选含今年已过
- * 但账单未出的收取日；该期账单已出则顺延至明年。
+ * 预提醒只保留到年费日前一天；当天即顺延至下一年，不因账单尚未收到而继续提醒。
+ * 该期账单已出也顺延至下一年，实际收取的年费由账单提醒独立处理。
+ * 提醒锚点仍为前一期账单还款日；只有锚点早于年费日时才可能触发当次推送。
  */
 export function annualFeeSchedule(
   card: CardLike,
   bills: BillLike[],
   today: Date,
-): { feeDate: Date; feePeriod: string; prevPeriod: string; prevDue: Date } | null {
+): { feeDate: Date; feePeriod: string; feeStatement: Date; prevPeriod: string; prevDue: Date } | null {
   if (!card.annualFeeDate) return null;
   const anchor = ymd(shanghaiMidnight(card.annualFeeDate));
   const feeMonth = Number(anchor.slice(5, 7));
   const feeDay = Number(anchor.slice(8, 10));
-  const { year: ty } = monthParts(today);
-  const candidates = [dayOfMonthClamped(ty, feeMonth, feeDay), dayOfMonthClamped(ty + 1, feeMonth, feeDay)];
+  const currentDay = shanghaiMidnight(today);
+  const { year: ty } = monthParts(currentDay);
+  const candidates = [ty, ty + 1].map(year => dayOfMonthClamped(year, feeMonth, feeDay));
 
   for (const feeDate of candidates) {
+    if (feeDate <= currentDay) continue;
     // 年费落入的账期：年费日之后（含当天）最近的出账日所在月
     const feeOnOrBeforeStatement = dayOf(feeDate) <= card.statementDay;
     const feePeriodParts = feeOnOrBeforeStatement ? monthParts(feeDate) : monthParts(feeDate, 1);
     const feePeriod = `${feePeriodParts.year}-${String(feePeriodParts.month).padStart(2, '0')}`;
     // 年费账单已出则该次不再提示，顺延候选
     if (bills.some((b) => b.period === feePeriod)) continue;
+    const feeStatement = computeCycle(card, feePeriodParts.year, feePeriodParts.month, null).statementDate;
 
-    // 前一期账单及其还款日（锚点已过则该次无可提醒）
+    // 前一期账单及其还款日（提醒锚点）
     const prev = monthParts(feeDate, feeOnOrBeforeStatement ? -1 : 0);
     const prevPeriod = `${prev.year}-${String(prev.month).padStart(2, '0')}`;
     const prevBill = bills.find((b) => b.period === prevPeriod) ?? null;
     const prevDue = prevBill ? shanghaiMidnight(prevBill.dueDate) : computeCycle(card, prev.year, prev.month, null).dueDate;
-    if (prevDue >= today) return { feeDate, feePeriod, prevPeriod, prevDue };
+    return { feeDate, feePeriod, feeStatement, prevPeriod, prevDue };
   }
   return null;
 }
@@ -269,23 +271,6 @@ export function collectCardEvents(
   return events;
 }
 
-export interface CustomReminderLike {
-  id: number;
-  name: string;
-  businessType: string;
-  type: string;
-  interval: number;
-  anchorDate: Date;
-  dayOfWeek: number | null;
-  dayOfMonth: number | null;
-  monthOfYear: number | null;
-  specificDate: Date | null;
-  daysBefore: number[];
-  fixedAmount: number | null;
-  note: string | null;
-  enabled: boolean;
-}
-
 export interface CustomEvent {
   type: 'custom';
   refId: number;
@@ -331,6 +316,8 @@ export interface UpcomingItem {
   detail: string;
   amount: number | null;
   minAmount: number | null;
+  /** 本期年费（正数非退还合计，来自账单事实），null=无 */
+  annualFeeAmount: number | null;
   currency: string | null;
   /** 是否已结清（null=无账单） */
   paid: boolean | null;
@@ -354,10 +341,10 @@ export interface UpcomingItem {
 export function collectUpcoming(
   cards: CardLike[],
   billsByCard: Map<number, BillLike[]>,
-  customs: CustomReminderLike[],
+  customOccurrences: CustomOccurrenceLike[],
   today: Date,
   days = 30,
-  customOccurrences: CustomOccurrenceLike[] = [],
+  businessDay: Date = today,
 ): UpcomingItem[] {
   const items: UpcomingItem[] = [];
   const horizon = addDays(today, days);
@@ -387,6 +374,7 @@ export function collectUpcoming(
           detail: bill ? '账单已出' : '',
           amount: bill?.amount != null ? Number(bill.amount) : null,
           minAmount: bill?.minAmount != null ? Number(bill.minAmount) : null,
+          annualFeeAmount: bill?.annualFeeAmount != null ? Number(bill.annualFeeAmount) : null,
           currency: bill?.currency ?? null,
           paid: null,
           paidStatus: null,
@@ -409,6 +397,7 @@ export function collectUpcoming(
           detail: bill ? '' : '未取得账单',
           amount: bill?.amount != null ? Number(bill.amount) : null,
           minAmount: bill?.minAmount != null ? Number(bill.minAmount) : null,
+          annualFeeAmount: bill?.annualFeeAmount != null ? Number(bill.annualFeeAmount) : null,
           currency: bill?.currency ?? null,
           paid: bill ? bill.paidStatus === 'paid' : null,
           paidStatus: bill?.paidStatus ?? null,
@@ -424,65 +413,50 @@ export function collectUpcoming(
       }
     }
 
-    // 年费即将出账（前一期账单还款日）
+    // 年费预提醒仅保留到年费日前一天：锚点未到挂锚点日，锚点已过挂预计出账日。
+    // 到了年费日，annualFeeSchedule 会顺延至下一年，不再保留本次预提醒。
     const fee = annualFeeSchedule(card, bills, today);
-    if (fee && fee.prevDue >= today && fee.prevDue <= horizon) {
-      items.push({
-        sourceKey: `card:${card.id}:${fee.feePeriod}:fee`,
-        date: ymd(fee.prevDue),
-        type: 'fee',
-        title: `${card.bankName}（${card.cardLast4}）年费即将出账`,
-        detail: `${ymd(fee.feeDate)} 收取，计入 ${fee.feePeriod} 账单`,
-        amount: null,
-        minAmount: null,
-        currency: null,
-        paid: null,
-        paidStatus: null,
-        paidAmount: null,
-        daysLeft: daysBetween(today, fee.prevDue),
-        hasBill: false,
-        cardId: card.id,
-        billId: null,
-        period: fee.feePeriod,
-        linkedCount: 1,
-      });
-    }
-  }
-
-  const occurrenceByTarget = new Map(
-    customOccurrences
-      .filter((occurrence) => occurrence.reminderId != null)
-      .map((occurrence) => [`${occurrence.reminderId}:${ymd(occurrence.targetDate)}`, occurrence] as const),
-  );
-  for (const r of customs) {
-    if (!r.enabled) continue;
-    const targets = customTargetDatesBetween(r as CustomScheduleLike, today, horizon);
-    for (const target of targets) {
-      if (target >= today && target <= horizon) {
-        const occurrence = occurrenceByTarget.get(`${r.id}:${ymd(target)}`);
-        if (occurrence && (occurrence.status !== 'open' || occurrence.suspended)) continue;
-        const isBill = r.businessType === 'fixed_bill' || r.businessType === 'dynamic_bill';
+    if (fee) {
+      const feePending = fee.prevDue < today;
+      if (feePending || fee.prevDue <= horizon) {
+        const feeDate = feePending ? fee.feeStatement : fee.prevDue;
         items.push({
-          sourceKey: `custom:${r.id}:${ymd(target)}`,
-          date: ymd(target),
-          type: 'custom',
-          title: r.name,
-          detail: r.note || '',
-          amount: occurrence?.amount ?? (r.businessType === 'fixed_bill' ? r.fixedAmount : null),
+          sourceKey: `card:${card.id}:${fee.feePeriod}:fee`,
+          date: ymd(feeDate),
+          type: 'fee',
+          title: `${card.bankName}（${card.cardLast4}）年费即将出账`,
+          detail: `${ymd(fee.feeDate)} 收取，计入 ${fee.feePeriod} 账单`,
+          amount: null,
           minAmount: null,
-          currency: isBill ? 'CNY' : null,
-          paid: isBill ? false : null,
-          paidStatus: isBill && occurrence ? 'unpaid' : null,
+          annualFeeAmount: null,
+          currency: null,
+          paid: null,
+          paidStatus: null,
           paidAmount: null,
-          daysLeft: daysBetween(today, target),
-          hasBill: isBill && occurrence != null,
-          customOccurrenceId: occurrence?.id ?? null,
-          customBusinessType: r.businessType,
-          customAction: r.businessType === 'general' ? 'complete' : 'pay',
-          actionable: occurrence != null,
+          daysLeft: daysBetween(today, feeDate),
+          hasBill: false,
+          cardId: card.id,
+          billId: null,
+          period: fee.feePeriod,
+          linkedCount: 1,
         });
       }
     }
+  }
+
+  for (const row of customOccurrences) {
+    if (row.reminderId == null || row.status !== 'open' || row.suspended || row.targetDate < today || row.targetDate > horizon) continue;
+    const actionable = row.availableDate <= businessDay;
+    const isBill = row.businessType !== 'general';
+    items.push({
+      sourceKey: `custom:${row.reminderId}:${ymd(row.targetDate)}`,
+      date: ymd(row.targetDate), type: 'custom', title: row.name, detail: row.note || '',
+      amount: row.amount, minAmount: null, annualFeeAmount: null, currency: isBill ? 'CNY' : null,
+      paid: isBill ? false : null, paidStatus: isBill && actionable ? 'unpaid' : null,
+      paidAmount: null, daysLeft: daysBetween(today, row.targetDate),
+      hasBill: isBill && actionable, customOccurrenceId: actionable ? row.id : null,
+      customBusinessType: row.businessType, customAction: isBill ? 'pay' : 'complete', actionable,
+    });
   }
 
   return items.sort((a, b) => (a.date === b.date ? orderOf(a.type) - orderOf(b.type) : a.date < b.date ? -1 : 1));
@@ -545,7 +519,6 @@ export function buildBillsByCard(billRows: BillRowWithLinks[]): Map<number, Bill
 
 export async function collectTodayEvents() {
   const now = today();
-  await materializeCustomReminderOccurrences(now);
   const cards = await prisma.card.findMany({ where: { status: 'active', hidden: false } });
   const periods = [-1, 0, 1].map((o) => {
     const { year, month } = monthParts(now, o);
@@ -569,7 +542,7 @@ export async function collectTodayEvents() {
   );
 
   const occurrences = await prisma.customReminderOccurrence.findMany({
-    where: { status: 'open', suspended: false, reminder: { enabled: true } },
+    where: { status: 'open', suspended: false, availableDate: { lte: now }, reminder: { enabled: true } },
     include: { reminder: { select: { enabled: true } } },
   });
   const customEvents = occurrences.flatMap((occurrence) =>

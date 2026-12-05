@@ -9,9 +9,10 @@ import { apiSecurity, securityHeaders } from './routes/security.middleware';
 import { config } from './config';
 import { ApiError, formatValidationIssues } from './lib/errors';
 import { prisma } from './lib/prisma';
+import { getInstalledAt } from './lib/installation';
 import { recomputePrimary } from './lib/card-groups';
 import { startScheduler, stopScheduler } from './jobs/scheduler';
-import { materializeCustomReminderOccurrences } from './modules/reminders/custom-occurrences';
+import { runOccurrenceJob } from './jobs/occurrence-job';
 import setupRoutes from './routes/setup.routes';
 import authRoutes from './routes/auth.routes';
 import cardsRoutes from './routes/cards.routes';
@@ -32,6 +33,12 @@ import { getUpgradeRuntimeState, isUpgradeBusinessBlocked, upgradeBusinessGate }
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 async function main(): Promise<void> {
+  // 弱密钥只提醒不阻断：既有部署可能在用短密钥，启动失败会直接中断业务；
+  // 且现实中密钥多由 AI 辅助部署或 gen-env 生成，几乎不会因误配置产生弱口令——
+  // 仍坚持手填弱密钥属于用户的知情选择，不代为拦截。
+  if (config.jwtSecret.length < 32) {
+    console.warn('[security] JWT_SECRET 少于 32 个字符，存在被暴力猜解的风险，建议更换为更长的随机密钥（更换后所有登录会话失效）');
+  }
   const app = express();
   app.disable('x-powered-by');
   app.use(securityHeaders);
@@ -112,17 +119,14 @@ async function main(): Promise<void> {
   });
 
   // 初始化：打印安装状态（未安装时由前端安装向导引导完成）
-  const installedAt = await prisma.appSetting
-    .findUnique({ where: { key: 'installedAt' } })
-    .then((r) => r?.value ?? null)
-    .catch(() => null);
+  const installedAt = await getInstalledAt();
   let upgrade = await initializeUpgradeState(!!installedAt);
   if (installedAt && !isUpgradeBusinessBlocked()) {
     console.log(`[setup] 系统已安装（${installedAt}）`);
     // 启动时按套卡归组标记优先显示卡（手动指定优先，自动推导不覆盖）
     await recomputePrimary().catch((err) => console.error('[cards] 优先显示重算失败:', err));
     // 补齐停机期间已经到最早提醒日的自定义提醒期次。
-    await materializeCustomReminderOccurrences().catch((err) => console.error('[reminders] 自定义提醒期次补齐失败:', err));
+    await runOccurrenceJob();
   } else {
     console.log(installedAt
       ? '[upgrade] 必选迁移或迁移执行期间，业务更新与推送已暂停'
@@ -140,8 +144,9 @@ async function main(): Promise<void> {
 }
 
 main()
-  .catch((err) => {
+  .catch(async (err) => {
     console.error('[server] 启动失败:', err);
+    await prisma.$disconnect().catch(() => undefined);
     process.exitCode = 1;
   })
   .finally(() => {
